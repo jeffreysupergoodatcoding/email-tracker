@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cold Outreach Tracker</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #0f1117;
+            color: #e1e4e8;
+            padding: 2rem;
+        }
+        h1 { font-size: 1.5rem; margin-bottom: 1.5rem; color: #fff; }
+        h2 { font-size: 1.1rem; margin-bottom: 1rem; color: #8b949e; font-weight: 500; }
+
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        .stat-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 1.25rem;
+        }
+        .stat-card .label { font-size: 0.8rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.05em; }
+        .stat-card .value { font-size: 2rem; font-weight: 700; margin-top: 0.25rem; }
+        .stat-card .value.green { color: #3fb950; }
+        .stat-card .value.blue { color: #58a6ff; }
+        .stat-card .value.purple { color: #bc8cff; }
+
+        .charts-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .chart-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 1.25rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        th {
+            text-align: left;
+            padding: 0.75rem 1rem;
+            background: #1c2128;
+            color: #8b949e;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-weight: 600;
+        }
+        td {
+            padding: 0.6rem 1rem;
+            border-top: 1px solid #21262d;
+            font-size: 0.85rem;
+        }
+        tr:hover { background: #1c2128; }
+
+        .badge {
+            display: inline-block;
+            padding: 0.15rem 0.5rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        .badge-replied { background: #0d3320; color: #3fb950; }
+        .badge-pending { background: #2a1f00; color: #d29922; }
+        .badge-type {
+            background: #1a1f35;
+            color: #58a6ff;
+        }
+
+        .table-wrapper {
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #30363d;
+        }
+        .table-wrapper table { border: none; }
+    </style>
+</head>
+<body>
+    <h1>Cold Outreach Tracker</h1>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="label">Total Emails Sent</div>
+            <div class="value blue">{{ overall.total or 0 }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="label">Replies Received</div>
+            <div class="value purple">{{ overall.replies or 0 }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="label">Overall Reply Rate</div>
+            <div class="value green">{{ overall.reply_rate or 0 }}%</div>
+        </div>
+    </div>
+
+    <div class="charts-row">
+        <div class="chart-card">
+            <h2>Reply Rate by Type</h2>
+            <canvas id="typeChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h2>Monthly Trend</h2>
+            <canvas id="monthChart"></canvas>
+        </div>
+    </div>
+
+    <h2>By Outreach Type</h2>
+    <div class="table-wrapper" style="margin-bottom: 2rem;">
+        <table>
+            <thead>
+                <tr>
+                    <th>Type</th>
+                    <th>Sent</th>
+                    <th>Replies</th>
+                    <th>Reply Rate</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in by_type %}
+                <tr>
+                    <td><span class="badge badge-type">{{ row.outreach_type }}</span></td>
+                    <td>{{ row.total }}</td>
+                    <td>{{ row.replies }}</td>
+                    <td>{{ row.reply_rate }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <h2>Recent Emails</h2>
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Recipient</th>
+                    <th>Subject</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for email in recent %}
+                <tr>
+                    <td>{{ email.sent_date[:10] }}</td>
+                    <td>{{ email.recipient }}</td>
+                    <td>{{ email.subject[:50] }}{% if email.subject|length > 50 %}...{% endif %}</td>
+                    <td><span class="badge badge-type">{{ email.outreach_type or '—' }}</span></td>
+                    <td>
+                        {% if email.has_reply %}
+                            <span class="badge badge-replied">Replied</span>
+                        {% else %}
+                            <span class="badge badge-pending">Pending</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const typeLabels = {{ type_labels|safe }};
+        const typeRates = {{ type_rates|safe }};
+        const typeTotals = {{ type_totals|safe }};
+
+        new Chart(document.getElementById('typeChart'), {
+            type: 'bar',
+            data: {
+                labels: typeLabels,
+                datasets: [{
+                    label: 'Reply Rate %',
+                    data: typeRates,
+                    backgroundColor: '#58a6ff',
+                    borderRadius: 4,
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            afterLabel: function(ctx) {
+                                return `Sent: ${typeTotals[ctx.dataIndex]}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        ticks: { color: '#8b949e', callback: v => v + '%' },
+                        grid: { color: '#21262d' }
+                    },
+                    x: {
+                        ticks: { color: '#8b949e' },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+
+        const monthLabels = {{ month_labels|safe }};
+        const monthRates = {{ month_rates|safe }};
+        const monthTotals = {{ month_totals|safe }};
+
+        new Chart(document.getElementById('monthChart'), {
+            type: 'line',
+            data: {
+                labels: monthLabels,
+                datasets: [
+                    {
+                        label: 'Reply Rate %',
+                        data: monthRates,
+                        borderColor: '#3fb950',
+                        backgroundColor: 'rgba(63, 185, 80, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        yAxisID: 'y',
+                    },
+                    {
+                        label: 'Emails Sent',
+                        data: monthTotals,
+                        borderColor: '#58a6ff',
+                        borderDash: [4, 4],
+                        tension: 0.3,
+                        yAxisID: 'y1',
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { labels: { color: '#8b949e' } }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        position: 'left',
+                        ticks: { color: '#3fb950', callback: v => v + '%' },
+                        grid: { color: '#21262d' }
+                    },
+                    y1: {
+                        beginAtZero: true,
+                        position: 'right',
+                        ticks: { color: '#58a6ff' },
+                        grid: { display: false }
+                    },
+                    x: {
+                        ticks: { color: '#8b949e' },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>
